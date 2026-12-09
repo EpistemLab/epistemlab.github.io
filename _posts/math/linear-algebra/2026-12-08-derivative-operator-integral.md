@@ -1,6 +1,7 @@
 ---
 title: "Solve ∫e^xcos(x)dx using Linear Operators and Matrix Inversion"
 date: 2026-12-08 22:00:00 -0600
+categories: [Math, Linear Algebra]
 tags: [Linear Operators, Matrix Inversion, Indefinite Integrals, Calculus]
 math: true
 ---
