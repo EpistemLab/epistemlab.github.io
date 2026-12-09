@@ -50,8 +50,8 @@ let us analyze this problem $\int e^x \cos x \, dx$
 
 1. Finding $\int e^x \cos x \, dx$ is equivalent to finding a differentiable function F(x) which satisfies D(F) = $e^x \cos x$, where $D=\frac{d}{dx}$
 2. Construct a subspace $V=\operatorname{span}\{e^x \cos x$, $e^x \sin x\}$ inside the space of differentiable functions, and verify that ${e^x \cos x$, $e^x \sin x}$ are linearly independent (hence form a basis for V)
-3. Verify that V is an invariant subspace under D (i.e. $D(V) \subseteq V$), so that the restriction $D|_V: V \to V$ is a well-defined linear operator
-4. With respect to the ordered basis $\beta = (e^x \cos x, e^x \sin x)$, write the matrix representation $[D|_V]_\beta$ and express the integrand $e^x \cos x$ as a coordinate vector
+3. Verify that V is an invariant subspace under D (i.e. $D(V) \subseteq V$), so that the restriction $D\vert_V: V \to V$ is a well-defined linear operator
+4. With respect to the ordered basis $\beta = (e^x \cos x, e^x \sin x)$, write the matrix representation $[D\vert_V]_\beta$ and express the integrand $e^x \cos x$ as a coordinate vector
 5. Check whether M is invertible (by verifying $\det(M) \neq 0$) and find its inverse matrix $M^{-1}$
 6. Solve for the coefficients of the particular antiderivative $F \in V$ using $M^{-1}$, and add an arbitrary constant $C \in \mathbb{R}$ to obtain the general indefinite integral
 
@@ -103,7 +103,7 @@ By the linearity of D, for any $g = a e^x \cos x + b e^x \sin x \in V$
 
 $D(g) = aD(e^x \cos x) + bD(e^x \sin x) \in V$
 
-Hence $D(V) \subseteq V$, which means V is an invariant subspace under D, and the restriction $D|_V: V \to V$ is a well-defined linear operator
+Hence $D(V) \subseteq V$, which means V is an invariant subspace under D, and the restriction $D\vert_V: V \to V$ is a well-defined linear operator
 
 #### Step 4: Matrix Representation and Coordinate Equation
 
@@ -116,7 +116,7 @@ $$
 \end{aligned}
 $$
 
-placing these as columns gives the matrix reprentation $M=[D|_V]_\beta$
+placing these as columns gives the matrix reprentation $M=[D\vert_V]_\beta$
 
 $$M = \begin{bmatrix} 1 & 1 \\ -1 & 1\end{bmatrix}$$
 
@@ -127,7 +127,7 @@ $$ [F]_\beta = \begin{bmatrix} a \\ b \end{bmatrix}$$
 Since the integrand has coordinate vector:
 $$ [e^x \cos x]_\beta = \begin{bmatrix} 1 \\ 0\end{bmatrix}$$
 
-The operator equation $D|_V(F) = e^x \cos x$ translates to the matrix equation
+The operator equation $D\vert_V(F) = e^x \cos x$ translates to the matrix equation
 
 $$\begin{bmatrix} 1 & 1 \\ -1 & 1\end{bmatrix} \begin{bmatrix} a \\ b \end{bmatrix} = \begin{bmatrix} 1 \\ 0 \end{bmatrix}$$
 
