@@ -1,5 +1,5 @@
 ---
-title: "Decoder-Only Transfomer: Next-Token Prediction (1) - Implementation"
+title: "Decoder-Only Transformer: Next-Token Prediction (1) - Implementation"
 date: 2026-12-16 21:58:00 -0600
 categories: [AI, Transformer]
 tags: [AI, Transformer, GPT2, Decoder-Only Transformer]
@@ -13,7 +13,7 @@ math: true
 1. [x] Target
 2. [x] Model Structure
 3. [x] Data Preparation
-4. [ ] Embedding
+4. [x] Embedding
 5. [ ] Norm Layer
 6. [ ] Causal Self-Attention
 7. [ ] Feed-Forward Network (FFN)
@@ -28,9 +28,9 @@ math: true
 
 We want to train a model to predict the next token by building a decoder-only transformer model.
 
-We can treat the entire raw text data as string S and use random S[i:i+T] as the input X and use S[i+1:i+T+1] as the target Y.
+We can treat the entire raw text data as string S, then use a random slice S[i:i+T] as the input X and use S[i+1:i+T+1] as the target Y.
 
-For example, we find the sentence from the movie named John Wick:
+For example, here's a line from the movie John Wick:
 
 ```text
 Somebody, please! get this man a gun!
@@ -43,9 +43,11 @@ suppose i=0, T(block_size=18), then
 • Y: "omebody, please! g"
 ```
 
-This enables the model to generate coherent text after the training on batches of data.
+This enables the model to generate coherent text after training on batches of data.
 
 ### Model Structure
+
+It is a decoder-only Transformer[^1], a variant of the Transformer architecture[^2].
 
 Input X (B, T) -> Logits (B, T, V)
 
@@ -57,18 +59,18 @@ Input X (B, T) -> Logits (B, T, V)
 
 ### Data Preparation
 
-We want to build a batches of X-Y pairs for the training and validation.
+We want to build batches of X-Y pairs for training and validation.
 
-**Text Data from Shakespeare:** [](https://github.com/shyandsy/learn_ai_infra/blob/main/transformer/decode_only_next_token_prediction/input.txt)
+**Text Data from Shakespeare:** [Shakespeare](https://github.com/shyandsy/learn_ai_infra/blob/main/transformer/decode_only_next_token_prediction/input.txt)
 
-please check the prepare.py and textdataset.py in github repo.
+please check the prepare.py and textdataset.py in the GitHub repo.
 
-#### Step 1: build the X-Y pairs from a give string text
+#### Step 1: build the X-Y pairs from a given string text
 
-We want to build X-Y pairs from a give string with
+We want to build X-Y pairs from a given string with
     X[i : i+T] Y[i+1 : i+1+T]
 
-for example, a give string "Somebody, please! get this man a gun!" with T=8
+for example, string "Somebody, please! get this man a gun!" with T=8
 
 ```text
 i=0 X = "Somebody"  Y = "omebody,"
@@ -78,7 +80,7 @@ i=2 X = "mebody, "  Y = "ebody, p"
 i=28 X = "an a gun"  Y = "n a gun!"
 ```
 
-Now we can calculate how much pairs of X-Y we could get from give string?
+Now we can calculate how many pairs of X-Y we can get from a given string.
 
 suppose for the X-Y pair on any position i is X[i : i+T] Y[i+1 : i+1+T], then we know that
 $$
@@ -103,13 +105,13 @@ T: the block size
 """
 class TextDataset(Dataset):
     def __init__(self, text_token_ids: list[int], T: int):
-        # calculate the size of dataset (formular proof shows above)
+        # calculate the size of dataset (formula derived above)
         self.size = len(text_token_ids) - T
 
         self.xys = [
             [
-                torch.tensor(self.text_token_ids[i : i+T], dtype=torch.long),
-                torch.tensor(self.text_token_ids[i+1 : i+1+T], dtype=torch.long)
+                torch.tensor(text_token_ids[i : i+T], dtype=torch.long),
+                torch.tensor(text_token_ids[i+1 : i+1+T], dtype=torch.long)
             ]
             for i in range(self.size)
         ]
@@ -122,11 +124,11 @@ class TextDataset(Dataset):
         return self.size
 ```
 
-#### Step 2: split the input text file to training and validation set
+#### Step 2: split the input text file into training and validation sets
 
 we use the ratio=0.9
 
-suppose length of the text is L, then the length of training set is int(0.9*L) and the rest part is the validation set with length L - int(0.9*L)
+suppose length of the text is L, then the length of training set is int(0.9*L) and the rest is the validation set with length L - int(0.9*L)
 
 ```python
 # ratio of training set
@@ -136,56 +138,67 @@ TRAINING_RATIO = 0.9
 try:
     with open(filename) as f:
         text = f.read()
-except FileNotError as err:
-    raise ("file not found", err)
+except FileNotFoundError as err:
+    raise FileNotFoundError("file not found") from err
 
 # vocabulary
 vocabulary = list(set(text))
+vocabulary.sort()
 
 # map from token to token id
-token_to_id = {token: id for id, token in enumerate(text)}
+token_to_id = {token: id for id, token in enumerate(vocabulary)}
 
 # convert text to token id list
 token_ids = [token_to_id[token] for token in text]
 
 position = int(TRAINING_RATIO * len(text))
 
-training_set = text[:position]
-validation = text[position:]
+training_set = token_ids[:position]
+validation = token_ids[position:]
 ```
 
 ### Embedding
 
-The Embedding block contains two part, WTE(Word Token Embedding) and WPE(Word Position Embedding).
+The Embedding block contains two parts, WTE(Word Token Embedding) and WPE(Word Position Embedding).
 
-```shell
+```python
 T: block size
-d_model: dimension of the vector to present token and position
+d_model: dimension of the vector to represent a token and a position
 ```
 
 The WTE is a learnable parameter matrix with shape (V, d_model). Each row index corresponds to a token id, and the row itself is the embedding vector for that token.
 
-The WPE is a learnable parameter matrix with shape (T, d_model). Each row index correspond to a position of the vector (with dimension d_model) and the row itself is the embedding vector for that position.
+The WPE is a learnable parameter matrix with shape (T, d_model). Each row index corresponds to a position in the sequence and the row itself is the embedding vector for that position.
 
-#### Step 1 WTE: Convert each token to a embedding vector
+#### Step 1 WTE: Convert each token to an embedding vector
 
 The shape of input data is (B=batch_size, T=block_size), and each cell of this matrix is a token id.
 
-We want to replace each token id with a embedding vector, so the shape will become (B, T, d_model)
+We want to replace each token id with an embedding vector, so the shape will become (B, T, d_model)
 
-```shell
+```python
+wte = nn.Embedding(V, d_model)
+
+....
+
 embedding_token = wte(X) # (B, T, d_model)
 ```
 
 #### Step 2 WPE: + the position embedding vector
 
-1. first, we need a array to represent the position list, [0, 1, ...... d_model-1]
-2. we need get vectors for each pisition from WPE
+1. first, we need an array to represent the position list, [0, 1, ...... T-1]
+2. we need to get a vector for each position from WPE
 3. add the position vectors to the embed_token from last step
 
 ```python
-positions = torch.arange(0, d_model, dtype=torch.long)
-embedding_position = wpe(X) # shape (T, d_model)
+wpe = nn.Embedding(T, d_model)
+
+....
+
+positions = torch.arange(0, T, dtype=torch.long)
+
+# shape (T, d_model)
+embedding_position = wpe(positions)
 
 # broadcast on each batch (B, T, d_model) + (T, d_model) => (B, T, d_model)
 output = embedding_token + embedding_position
@@ -197,8 +210,32 @@ output = embedding_token + embedding_position
 import torch.nn as nn
 import torch
 
-class Embedding(nn.Module)
+class Embedding(nn.Module):
+    def __init__(self, B: int, T: int, V: int, d_model: int):
+        super(Embedding, self).__init__()
 
+        self.B = B
+        self.T = T
+
+        self.wte = nn.Embedding(V, d_model)
+        self.wpe = nn.Embedding(T, d_model)
+        self.register_buffer("positions", torch.arange(0, T, dtype=torch.long))
+    
+    def forward(self, x):
+        # it will be different on infer stage for the block size
+        t = x.shape[1]
+        # assign corresponding vector for each token id
+        # (B, t) => (B, t, d_model)
+        embed_token = self.wte(x)
+
+        # fetch corresponding position vector for each position
+        embed_position = self.wpe(self.positions[:t])
+
+        # broadcast for (B, t, d_model) + (t, d_model)
+        # result with shape (B, t, d_model)
+        out = embed_token + embed_position
+        
+        return out
 ```
 
 ### Norm Layer
@@ -217,4 +254,5 @@ class Embedding(nn.Module)
 
 ## References
 
-> [^1]: Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, Ł., Kaiser, Ł., & Polosukhin, I. (2017). *Attention Is All You Need*. Advances in Neural Information Processing Systems (NeurIPS), 30, 5998–6008. [https://arxiv.org](https://arxiv.org)
+[^1]: Alammar, J. (2019). *The Illustrated GPT-2 (Visualizing Transformer Language Models)*. jalammar.github.io. [https://jalammar.github.io/illustrated-gpt2/](https://jalammar.github.io/illustrated-gpt2/)
+[^2]: Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, Ł., Kaiser, Ł., & Polosukhin, I. (2017). *Attention Is All You Need*. Advances in Neural Information Processing Systems (NeurIPS), 30, 5998–6008. [https://arxiv.org/abs/1706.03762](https://arxiv.org/abs/1706.03762)
