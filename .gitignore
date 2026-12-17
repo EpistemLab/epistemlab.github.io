@@ -37,3 +37,6 @@ images/.originals/
 # Python
 __pycache__/
 *.py[cod]
+
+# CI-generated build metadata (written by the deploy workflow)
+_data/build.yml

@@ -46,6 +46,11 @@ jobs:
           ruby-version: 3.4
           bundler-cache: true
 
+      - name: Write build info
+        run: |
+          mkdir -p _data
+          echo "sha: \"${GITHUB_SHA:0:7}\"" > _data/build.yml
+
       - name: Build site
         run: bundle exec jekyll b -d "_site${{ steps.pages.outputs.base_path }}"
         env:
