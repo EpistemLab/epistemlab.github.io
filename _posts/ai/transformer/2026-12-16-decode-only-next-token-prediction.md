@@ -4,6 +4,7 @@ date: 2026-12-16 21:58:00 -0600
 categories: [AI, Transformer]
 tags: [AI, Transformer, GPT2, Decoder-Only Transformer]
 math: true
+mermaid: true
 ---
 
 **Source code:** [GitHub Repository](https://github.com/shyandsy/learn_ai_infra/tree/main/transformer/decode_only_next_token_prediction)
