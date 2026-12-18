@@ -14,7 +14,7 @@ math: true
 2. [x] Model Structure
 3. [x] Data Preparation
 4. [x] Embedding
-5. [ ] Norm Layer
+5. [x] Norm Layer
 6. [ ] Causal Self-Attention
 7. [ ] Feed-Forward Network (FFN)
 8. [ ] Decoder
@@ -240,6 +240,71 @@ class Embedding(nn.Module):
 
 ### Norm Layer
 
+Keep one shape invariant in mind: Both the input and output shape of NormLayer are `(B, T, d_model)`
+
+```mermaid
+flowchart TD
+    A["In\nX(B, T, d_model)"] --> B["NormOut(B,T,d_model)"]
+```
+
+What Is the Norm Layer?
+
+Layer Normalization (Ba et al., 2016) [^3] was introduced to fix two practical limits of BatchNorm [^4]:
+
+1. its behavior depends on the mini-batch size, and it differs between training and inference.
+2. it's not straightforward to apply to recurrent neural networks (RNNs).
+
+How it works?
+
+1. compute the mean and standard deviation (std). Reduce independently along d_model for each vector $X[b, t, :] = [x_0, x_1, ....x_{d_model-1}]$
+    $$
+    \begin{aligned}
+    \mu^l = \frac{1}{H}\sum_{i=1}^{H}a_i^l\\
+    \sigma^l = \sqrt{\frac{1}{H}\sum_{i=1}^{H}{(a_i^l-\mu^l)^2}}\\
+    \end{aligned}
+    $$
+
+    ```python
+    # (B, T, 1)
+    mean = x.mean(dim=-1, keepdim=True)
+    # (B, T, 1)
+    var = x.var(dim=-1, keepdim=True, unbiased=False)  
+    # (B, T, 1)
+    std = torch.sqrt(var + eps)     
+    ```
+
+    just a heads up on unbiased=False:
+    $$\text{unbiased=False:} \quad \sigma^2 = \frac{1}{N}\sum_{i=1}^{N}(x_i - \mu)^2$$
+    $$\text{unbiased=True:} \quad s^2 = \frac{1}{N-1}\sum_{i=1}^{N}(x_i - \mu)^2$$
+2. standardize
+    $$\hat{x}_{b,t,i} = \frac{x_{b,t,i} - \mu_{b,t}}{\sqrt{\sigma^2_{b,t} + \epsilon}}$$
+    x: (B, T, d_model)
+
+    ```text
+    mean: (B, T, 1)
+    std: (B, T, 1) eps to avoid division-by-zero error, 1e-5
+    x_hat: (B, T, d_model) broadcast keeps the shape
+    ```
+
+3. linear affine transformation
+    $$y_{b,t,i} = \gamma_i \cdot \hat{x}_{b,t,i} + \beta_i$$
+
+    gamma: (PyTorch weight): shape (d_model,), initialized with 1s
+
+    beta: (PyTorch bias): shape (d_model,), initialized with 0s
+
+    y: (B, T, d_model) gamma and beta broadcast across (B, T)
+
+It is really simple in PyTorch
+
+```python
+self.ln_f = nn.LayerNorm(d_model)
+
+...
+
+h = self.ln_f(h)
+```
+
 ### Causal Self-Attention
 
 ### Feed-Forward Network (FFN)
@@ -254,5 +319,7 @@ class Embedding(nn.Module):
 
 ## References
 
-[^1]: Alammar, J. (2019). *The Illustrated GPT-2 (Visualizing Transformer Language Models)*. jalammar.github.io. [https://jalammar.github.io/illustrated-gpt2/](https://jalammar.github.io/illustrated-gpt2/)
-[^2]: Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, Ł., Kaiser, Ł., & Polosukhin, I. (2017). *Attention Is All You Need*. Advances in Neural Information Processing Systems (NeurIPS), 30, 5998–6008. [https://arxiv.org/abs/1706.03762](https://arxiv.org/abs/1706.03762)
+[^1]: Alammar, J. (2019). The Illustrated GPT-2 (Visualizing Transformer Language Models). *jalammar.github.io*. <https://jalammar.github.io/illustrated-gpt2/>
+[^2]: Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, Ł., Kaiser, Ł., & Polosukhin, I. (2017). Attention Is All You Need. *Advances in Neural Information Processing Systems (NeurIPS)*, 30, 5998–6008. <https://arxiv.org/abs/1706.03762>
+[^3]: Ba, J. L., Kiros, J. R., & Hinton, G. E. (2016). Layer Normalization. *arXiv preprint arXiv:1607.06450*. <https://arxiv.org/pdf/1607.06450>
+[^4] Ioffe, S., & Szegedy, C. (2015). *Batch normalization: Accelerating deep network training by reducing internal covariate shift*. arXiv. <https://arxiv.org/abs/1502.03167>
