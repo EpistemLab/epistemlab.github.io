@@ -257,6 +257,7 @@ Layer Normalization (Ba et al., 2016) [^3] was introduced to fix two practical l
 How it works?
 
 1. compute the mean and standard deviation (std). Reduce independently along d_model for each vector $X[b, t, :] = [x_0, x_1, ....x_{d_model-1}]$
+
     $$
     \begin{aligned}
     \mu^l = \frac{1}{H}\sum_{i=1}^{H}a_i^l\\
