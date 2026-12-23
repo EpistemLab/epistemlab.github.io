@@ -16,7 +16,7 @@ timezone:
 
 title: Epistem Lab - Young's Blog # the main title
 
-tagline: Notes on AI systems, transformers, and kernels. It's never too late to finish what you started!
+tagline: Notes on AI systems, transformers, and kernels.
 
 description: >- # used by seo meta and the atom feed
   Epistem Lab - Young's Blog. Notes on AI systems, transformers, and kernels. It's never too late to finish what you started! Dont ever, ever, ever give up!
@@ -60,7 +60,7 @@ webmaster_verifications:
 # Web Analytics Settings
 analytics:
   google:
-    id: # fill in your Google Analytics ID
+    id: GTM-KJH4ZZL6 # fill in your Google Analytics ID
   goatcounter:
     id: # fill in your GoatCounter ID
   umami:
