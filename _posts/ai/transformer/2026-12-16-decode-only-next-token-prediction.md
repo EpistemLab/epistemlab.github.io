@@ -9,6 +9,8 @@ mermaid: true
 
 **Source code:** [GitHub Repository](https://github.com/shyandsy/learn_ai_infra/tree/main/transformer/decode_only_next_token_prediction)
 
+<span style="color:red">Please let me know if you find any mistake, on math, coding, English spelling and grammar, all of them. I will be fix that, and appreciate!!</span>
+
 ## Table of Contents
 
 1. [x] Target
@@ -16,7 +18,7 @@ mermaid: true
 3. [x] Data Preparation
 4. [x] Embedding
 5. [x] Norm Layer
-6. [ ] Causal Self-Attention
+6. [x] Causal Self-Attention
 7. [ ] Feed-Forward Network (FFN)
 8. [ ] Decoder
 9. [ ] LM Head
@@ -308,6 +310,209 @@ h = self.ln_f(h)
 ```
 
 ### Causal Self-Attention
+
+It's not that hard to understand Causal Self-Attention.
+
+#### What is the tensor shape from the last section?
+
+It's (B, T, d_model), feel free to review the previous section if you forgot that.
+
+#### Concepts
+
+There are 5 concepts we should know before we start the derivation and coding:
+
+1. $W^Q$ is a learnable parameter matrix of shape (d_model, d_model) used to project the input into Queries.
+2. $W^K$ is a learnable parameter matrix of shape (d_model, d_model) used to project the input into Keys.
+3. $W^V$ is a learnable parameter matrix of shape (d_model, d_model) used to project the input into Values.
+4. n_head: how many attention heads do we have? 8? 12? it depends on how you design the model architecture, no standard answer here.
+5. $d_k$: the dimension of each attention head.
+
+The formula to calculate the attention is:
+$$
+\begin{align}
+&\text{Q}=XW^Q \\
+&\text{K}=XW^K \\
+&\text{V}=XW^V \\
+&\text{Attention(X)} = \text{softmax}(\frac{Q*K^T}{\sqrt{d_k}} + \text{Mask}) * V
+\end{align}
+$$
+
+![Causal Self-attention Structure](/images/causal-self-attention.png)
+
+#### Coding for Causal Self-Attention
+
+I just hand-wrote some python-like pseudocode here to illustrate the mechanism. Please check out the GitHub repo to read the runnable code.
+
+<span style="color: red;">(Most of smart people are not as smart as you think, they just repeat, repeat and repeat again. As Trump famously put it: "Don't ever, ever, ever give up.")</span>
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import math
+```
+
+initialize these learnable parameter tensors
+
+```python
+# we have to define these learnable parameter tensors
+def __init__(self, n_head: int, d_model: int, dk: int):
+    super(CausalSelfAttention, self).__init__()
+
+    self.n_head = n_head
+    self.d_model = d_model
+    self.dk = dk
+
+    # initialize wq, wk, wv
+    self.wq = nn.Linear(d_model, d_model, bias=False)
+    self.wk = nn.Linear(d_model, d_model, bias=False)
+    self.wv = nn.Linear(d_model, d_model, bias=False)
+
+    # initialize wo for output projection
+    self.wo = nn.Linear(d_model, d_model, bias=False)
+```
+
+Now let us start the forward process
+
+Notice: on training stage, we use B, T. For the inference stage, we will encounter varying sequence length, so we should use real batch and block size here.
+
+```python
+"""
+input shape: (B, T, d_model)
+"""
+def forward(self, x):
+    # on training stage, we use B, T
+    # for the inference stage, use b, t instead
+    b, t, _ = x.shape
+```
+
+1. Step 1: calculate the Q, K, V
+    $$(B, T, d\_model) * (d\_model, d\_model) = (B, T, d\_model)$$
+
+    It broadcasts the operation on each B (batch), it will be much easier to understand as we do 2-dimension matrix multiplication on each batch
+    $$(T, d\_model) * (d\_model, d\_model) = (T, d\_model)$$
+
+    ```python
+        # step 1: calculate the Q, K, V
+        # (B, T, d_model) * (d_model, d_model) 
+        # broadcast on each B (batch)
+        # => (B, T, d_model)
+        q = self.wq(x)
+        k = self.wk(x)
+        v = self.wv(x)
+    ```
+
+2. Step 2: Reshape & Transpose
+    - 2.a: reshape
+    It's worth noting that we can use either reshape or view here, though it's important to understand the difference between these two methods. (please check the manual).
+
+    It's worth to noting that:
+
+    $$d\_model = n\_head * d_k$$
+
+    ```python
+        # step 2.a: reshape 
+        # notice: d_model = n_head * dk
+        # (B, T, d_model) => (B, T, n_head, dk)
+        q = q.reshape(b, t, self.n_head, self.dk)
+        k = k.reshape(b, t, self.n_head, self.dk)
+        v = v.reshape(b, t, self.n_head, self.dk)
+    ```
+
+    - 2.b: transpose, shift the T and n_head dimension.
+    It can be tricky to wrap your head around how the dimension shift at first. My advice here is simple: sketch it out on paper and code it up on your laptop repeatedly-eventually, it will click.
+
+    ```python
+        # step 2.b: transpose
+        # switch dim(n_head) and dim(T)
+        # (B, T, n_head, dk) => (B, n_head, T, dk)
+        q = q.transpose(1, 2)
+        k = k.transpose(1, 2)
+        v = v.transpose(1, 2)
+    ```
+
+3. Calculate the Attention Score
+    It's the really hard part, lots of operation in this simple-looking formula.
+
+    $$Attention Score(X) = \text{softmax}(\frac{QK^T}{\sqrt{d_k}} + Mask)V$$
+
+    We should always keep in mind how the tensor shape changed over each step.
+
+    - step 1: calculate the $\frac{QK^\top}{\sqrt{d_k}}$ with shape $(B, n\_head, T, T)$
+
+        $$
+        \begin{aligned}
+        & K^{(B, n\_head, T, dk)} \xrightarrow{transpose} K^{\top(B, n\_head, dk, T)} \\
+        & Q^{(B, n\_head, T, dk)}K^{\top(B, n\_head, dk, T)} = (QK^\top)^{(B, n\_head, T, T)} \\
+        & \frac{(QK^\top)^{(B, n\_head, T, T)}}{\sqrt{d_k}} = (\frac{QK^{\top}}{\sqrt{d_k}})^{(B, n\_head, T, T)}
+        \end{aligned}
+        $$
+
+        we broadcast the operation over first 2 dimensions B and n_head, so for each head of each batch, the formula should be:
+
+        $$K^{T\times dk} \xrightarrow{\text{transpose}} K^{\top(dk, T)}$$
+
+        ```python
+        # code is pretty simple right?
+        scores = q @ k.transpose(-2, -1) / math.sqrt(self.dk)
+        ```
+
+    - step 2: make a mask, fills with negative infinity for all elements in upper triangle.
+
+        ```python
+        mask = torch.tril(torch.ones(t, t, dtype=torch.bool))
+        # apply the mask on tensor score 
+        scores = scores.masked_fill(~mask, float("-inf"))
+        ```
+
+    - step 3: calculate the attention
+        $$Attention Score(X) = \text{softmax}(\frac{QK^T}{\sqrt{d_k}} + Mask)V$$
+
+        - the mask doesn't change the tensor shape
+        - The softmax doesn't change the shape of a tensor, it just converts each row into a probability distribution that sums to 1.
+        - the last step multiplying by V changes the tensor shape
+
+        $$
+        \begin{aligned}
+        (\text{softmax}(\frac{QK^T}{\sqrt{d_k}} + Mask))^{(B, n\_head, T, T)}V^{(B, n\_head, T, d_k)} & \\
+        \xrightarrow{shape to}\text{Attention}^{(B, n\_head, T, d_k)} & \\
+        \end{aligned}
+        $$
+
+        ```python
+        # code is really simple, right?
+        attention = F.softmax(scores, dim=-1) @ v
+        ```
+
+    now, the tensor shape is: (B, n\_head, T, d_k)
+4. Transpose & Reshape
+    transpose to shift the n_head and T dimension
+
+    $$Attention(B, n\_head, T, d_k) \\ \xrightarrow{to} Attention(B, T, n\_head, d_k)$$
+
+    ```python
+    attention = attention.transpose(1, 2)
+    ```
+
+    then reshape to merge all attention heads:
+    $$
+    \begin{aligned}
+    d\_model = n\_head * d_k & \\
+    Attention(B, T, n\_head, d_k) \xrightarrow{to} Attention(B, T, d\_model) & \\
+    \end{aligned}
+    $$
+
+    ```python
+    attention = attention.reshape(b, t, self.d_model)
+    ```
+
+5. Output Projection: project the attention to output
+
+    ```python
+    output = self.wo(attention)
+
+    return output
+    ```
 
 ### Feed-Forward Network (FFN)
 
