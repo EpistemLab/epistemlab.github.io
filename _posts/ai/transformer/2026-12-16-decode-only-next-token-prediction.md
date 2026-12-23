@@ -372,7 +372,7 @@ def __init__(self, T: int, n_head: int, d_model: int, dk: int):
     self.wo = nn.Linear(d_model, d_model, bias=False)
 
     # initialize the mask
-    torch.register_buffer("mask" = torch.tril(torch.ones(T, T, dtype=torch.bool)))
+    self.register_buffer("mask", torch.tril(torch.ones(T, T, dtype=torch.bool)))
 ```
 
 Now let us start the forward process
