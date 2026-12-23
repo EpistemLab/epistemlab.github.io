@@ -356,7 +356,7 @@ initialize these learnable parameter tensors
 
 ```python
 # we have to define these learnable parameter tensors
-def __init__(self, n_head: int, d_model: int, dk: int):
+def __init__(self, T: int, n_head: int, d_model: int, dk: int):
     super(CausalSelfAttention, self).__init__()
 
     self.n_head = n_head
@@ -370,6 +370,9 @@ def __init__(self, n_head: int, d_model: int, dk: int):
 
     # initialize wo for output projection
     self.wo = nn.Linear(d_model, d_model, bias=False)
+
+    # initialize the mask
+    torch.register_buffer("mask" = torch.tril(torch.ones(T, T, dtype=torch.bool)))
 ```
 
 Now let us start the forward process
@@ -460,9 +463,8 @@ def forward(self, x):
     - step 2: make a mask, fills with negative infinity for all elements in upper triangle.
 
         ```python
-        mask = torch.tril(torch.ones(t, t, dtype=torch.bool))
         # apply the mask on tensor score 
-        scores = scores.masked_fill(~mask, float("-inf"))
+        scores = scores.masked_fill(~self.mask[:t, :t], float("-inf"))
         ```
 
     - step 3: calculate the attention
