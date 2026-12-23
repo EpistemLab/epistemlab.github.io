@@ -19,11 +19,11 @@ mermaid: true
 4. [x] Embedding
 5. [x] Norm Layer
 6. [x] Causal Self-Attention
-7. [ ] Feed-Forward Network (FFN)
-8. [ ] Decoder
-9. [ ] LM Head
-10. [ ] Training
-11. [ ] Validation
+7. [x] Feed-Forward Network (FFN)
+8. [x] Decoder
+9. [x] Transformer
+10. [x] Training
+11. [x] Limitations & Next Steps
 
 ## Contents
 
@@ -396,7 +396,7 @@ def forward(self, x):
     $$(T, d\_model) * (d\_model, d\_model) = (T, d\_model)$$
 
     ```python
-        # step 1: calculate the Q, K, V
+        # step 1: calculate the Q, K, V via nn.Linear (x @ W.T, logically (B, T, d_model) @ (d_model, d_model))
         # (B, T, d_model) * (d_model, d_model) 
         # broadcast on each B (batch)
         # => (B, T, d_model)
@@ -516,19 +516,170 @@ def forward(self, x):
     return output
     ```
 
+The shape for the output of this section is (B, T, d_model).
+
 ### Feed-Forward Network (FFN)
+
+Feed-Forward Network is simple part, I won't give too much detail on it.
+
+The input shape is $X^{(B, T, d\_model)}$
+
+![Feed-Forward Network Structure](/images/feed-forward-network.png)
+
+Coding here
+
+```python
+import torch
+import torch.nn as nn
+
+class FeedForwardNetwork(nn.Module):
+    def __init__(self, d_model: int):
+        super(FeedForwardNetwork, self).__init__()
+
+        self.w1 = nn.Linear(d_model, d_model*4, bias=False)
+        self.active = nn.GELU()
+        self.w2 = nn.Linear(d_model*4, d_model, bias=False)
+    
+    def forward(self, x):
+        h = self.w1(x)
+        h = self.active(h)
+        h = self.w2(h)
+
+        return h
+```
 
 ### Decoder
 
-### LM Head
+Now we group these parts into decoder
+
+```python
+import torch.nn as nn
+from self_attention import CausalSelfAttention
+from feedforward_network import FeedForwardNetwork
+
+class Decoder(nn.Module):
+    def __init__(self, B: int, T: int, d_model: int, n_head: int):
+       super(Decoder, self).__init__()
+       self.d_model = d_model
+       self.n_head = n_head
+       
+       dk = d_model // n_head
+       
+       self.attention = CausalSelfAttention(T, n_head, d_model, dk)
+       self.ffn = FeedForwardNetwork(d_model)
+       self.norm1 = nn.LayerNorm(d_model)
+       self.norm2 = nn.LayerNorm(d_model)
+       
+    def forward(self, x):
+        assert(x.ndim == 3)
+
+        h1 = self.norm1(x)
+
+        h1 = self.attention(h1)
+        h1 = h1 + x
+        
+        h2 = self.norm2(h1)
+        h2 = self.ffn(h2)
+        out = h1 + h2
+
+        return out
+```
+
+### Transformer
+
+Now, we have all components for our decode-only transformer
+
+```python
+import torch
+import torch.nn as nn
+from decoder import Decoder
+from embed import Embedding
+
+class Transformer(nn.Module):
+    def __init__(self, batch_size: int, block_size: int, v: int, d_model: int,
+        n_head: int, n_layer: int, device: str):
+        super(Transformer, self).__init__()
+
+        assert(d_model % n_head == 0)
+
+        self.B = batch_size
+        self.T = block_size
+        self.V = v
+        self.D_MODEL = d_model
+        self.N_HEAD = n_head
+        self.N_LAYER = n_layer
+        self.device = device
+
+        self.embed = Embedding(self.B, self.T, self.V, d_model)
+        self.decoders = nn.ModuleList([
+            Decoder(self.B, self.T, self.D_MODEL, self.N_HEAD)
+            for _ in range(n_layer)
+        ])
+
+        self.ln_f = nn.LayerNorm(d_model)
+
+        self.lm_head = nn.Linear(d_model, self.V, bias=False)
+
+    def forward(self, x):
+        assert(x.ndim == 2)
+        assert(x.dtype == torch.long)
+
+        h = self.embed(x)
+
+        # result: (B, T, d_model)
+        for decoder in self.decoders:
+            h = decoder(h)
+
+        # ln_f
+        h = self.ln_f(h)
+
+        # (B, T, d_model) -> (B, T, V)
+        h = self.lm_head(h)
+
+        return h
+```
 
 ### Training
 
-### Validation
+```shell
+cd transformer/decode_only_next_token_prediction
+uv run main.py
+......
+......
+step 7700/7840 ( 98.2%) | loss: 0.1553 | 10-step: 1.04s | elapsed: 810.7s | eta: 14.6s
+step 7710/7840 ( 98.4%) | loss: 0.1613 | 10-step: 1.05s | elapsed: 811.8s | eta: 13.6s
+step 7720/7840 ( 98.5%) | loss: 0.1572 | 10-step: 1.05s | elapsed: 812.8s | eta: 12.5s
+step 7730/7840 ( 98.6%) | loss: 0.1536 | 10-step: 1.04s | elapsed: 813.9s | eta: 11.5s
+step 7740/7840 ( 98.7%) | loss: 0.1503 | 10-step: 1.04s | elapsed: 814.9s | eta: 10.4s
+step 7750/7840 ( 98.9%) | loss: 0.1498 | 10-step: 1.04s | elapsed: 816.0s | eta: 9.4s
+step 7760/7840 ( 99.0%) | loss: 0.1535 | 10-step: 1.05s | elapsed: 817.0s | eta: 8.3s
+step 7770/7840 ( 99.1%) | loss: 0.1503 | 10-step: 1.05s | elapsed: 818.1s | eta: 7.3s
+step 7780/7840 ( 99.2%) | loss: 0.1464 | 10-step: 1.04s | elapsed: 819.1s | eta: 6.2s
+step 7790/7840 ( 99.4%) | loss: 0.1520 | 10-step: 1.04s | elapsed: 820.1s | eta: 5.2s
+step 7800/7840 ( 99.5%) | loss: 0.1542 | 10-step: 1.04s | elapsed: 821.2s | eta: 4.1s
+step 7810/7840 ( 99.6%) | loss: 0.1471 | 10-step: 1.05s | elapsed: 822.2s | eta: 3.1s
+step 7820/7840 ( 99.8%) | loss: 0.1472 | 10-step: 1.05s | elapsed: 823.3s | eta: 2.0s
+step 7830/7840 ( 99.9%) | loss: 0.1561 | 10-step: 1.04s | elapsed: 824.3s | eta: 0.9s
+Saved ckpt.pt
+Total training time 825.43s
+Detailed Breakdown: 
+        data_loading:           3.52(0.43%)
+        forward:                296.05(35.87%)
+        loss_computation:       3.23(0.39%)
+        backward:               503.94(61.05%)
+        weight_updates:         16.05(1.94%)
+        others:                 2.64 (0.32%)
+```
 
+### Limitations & Next Steps
+
+- **Current baseline limits:** No KV cache, no AMP/`torch.compile`, and a small character-level corpus (the ~0.15 loss indicates heavy memorization/overfitting).
+- **Reproducible code:** See the [GitHub repository](https://github.com/shyandsy/learn_ai_infra/tree/main/transformer/decode_only_next_token_prediction) for the runnable training script.
+- **Up next (Part 2):** Profile the `forward` and `backward` breakdown to isolate hot kernels and memory-bandwidth bottlenecks (following the `nsys`/`ncu` workflow).
+- 
 ## References
 
 [^1]: Alammar, J. (2019). The Illustrated GPT-2 (Visualizing Transformer Language Models). *jalammar.github.io*. <https://jalammar.github.io/illustrated-gpt2/>
 [^2]: Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, Ł., Kaiser, Ł., & Polosukhin, I. (2017). Attention Is All You Need. *Advances in Neural Information Processing Systems (NeurIPS)*, 30, 5998–6008. <https://arxiv.org/abs/1706.03762>
 [^3]: Ba, J. L., Kiros, J. R., & Hinton, G. E. (2016). Layer Normalization. *arXiv preprint arXiv:1607.06450*. <https://arxiv.org/pdf/1607.06450>
-[^4] Ioffe, S., & Szegedy, C. (2015). *Batch normalization: Accelerating deep network training by reducing internal covariate shift*. arXiv. <https://arxiv.org/abs/1502.03167>
+[^4]: Ioffe, S., & Szegedy, C. (2015). *Batch normalization: Accelerating deep network training by reducing internal covariate shift*. arXiv. <https://arxiv.org/abs/1502.03167>
